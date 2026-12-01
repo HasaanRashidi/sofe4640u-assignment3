@@ -22,9 +22,39 @@ class _MyAppState extends State<MyApp> {
     menuItems = database.getFoodItems();
   }
 
-  // Run the SQLite query again after a change.
+  DateTime planDate = DateTime.now();
+  int budgetCents = 0;
+  final Map<int, int> selectedItems = {};
+
+  // Each checked item's ID maps to its price in cents.
+  int get totalCents {
+    int total = 0;
+    for (final price in selectedItems.values) {
+      total += price;
+    }
+    return total;
+  }
+
+  // Clear the selection if the new budget is below the current total.
+  void changeBudget(String input) {
+    final text = input.trim();
+    final validBudget = RegExp(r'^\d{1,6}(\.\d{1,2})?$');
+    final newBudget = validBudget.hasMatch(text)
+        ? (double.parse(text) * 100).round()
+        : 0;
+
+    setState(() {
+      budgetCents = newBudget;
+      if (totalCents > budgetCents) {
+        selectedItems.clear();
+      }
+    });
+  }
+
+  // Refresh the menu and clear selections after a menu edit.
   void refreshMenu() {
     setState(() {
+      selectedItems.clear();
       menuItems = database.getFoodItems();
     });
   }
@@ -193,6 +223,47 @@ class _MyAppState extends State<MyApp> {
               'Tim Hortons Menu',
               style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
             ),
+            Builder(
+              builder: (screenContext) => TextButton.icon(
+                icon: const Icon(Icons.calendar_today),
+                label: Text(
+                  'Date: ${MaterialLocalizations.of(screenContext).formatMediumDate(planDate)}',
+                ),
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: screenContext,
+                    initialDate: planDate,
+                    firstDate: DateTime(2020),
+                    lastDate: DateTime(2100),
+                  );
+
+                  if (picked == null || !mounted) return;
+
+                  setState(() {
+                    planDate = picked;
+                  });
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                decoration: const InputDecoration(
+                  labelText: 'Daily budget (\$)',
+                  hintText: '5.98',
+                ),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                onChanged: changeBudget,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                'Selected total: \$${(totalCents / 100).toStringAsFixed(2)}',
+              ),
+            ),
             Expanded(
               child: FutureBuilder<List<Map<String, Object?>>>(
                 future: menuItems,
@@ -215,6 +286,34 @@ class _MyAppState extends State<MyApp> {
                       final price = (priceCents / 100).toStringAsFixed(2);
 
                       return ListTile(
+                        leading: Checkbox(
+                          value: selectedItems.containsKey(item['id']),
+                          onChanged: (checked) {
+                            final id = item['id'] as int;
+
+                            if (checked != true) {
+                              setState(() {
+                                selectedItems.remove(id);
+                              });
+                              return;
+                            }
+
+                            if (budgetCents == 0 ||
+                                totalCents + priceCents > budgetCents) {
+                              final message = budgetCents == 0
+                                  ? 'Enter a daily budget first.'
+                                  : 'This item would put you over budget.';
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(message)),
+                              );
+                              return;
+                            }
+
+                            setState(() {
+                              selectedItems[id] = priceCents;
+                            });
+                          },
+                        ),
                         title: Text(item['name'] as String),
                         subtitle: Text('\$$price'),
                         trailing: PopupMenuButton<String>(
