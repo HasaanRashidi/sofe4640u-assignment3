@@ -8,8 +8,14 @@ class MenuDatabase {
 
     return openDatabase(
       join(folder, 'tims_planner.db'),
-      version: 1,
+      version: 2,
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await createOrderPlansTable(db);
+        }
+      },
       onCreate: (db, version) async {
+        await createOrderPlansTable(db);
         await db.execute('''
           CREATE TABLE food_items (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -80,5 +86,69 @@ class MenuDatabase {
   Future<void> deleteFoodItem(int id) async {
     final db = await openMenu();
     await db.delete('food_items', where: 'id = ?', whereArgs: [id]);
+  }
+  // Store one order plan per date.
+  Future<void> createOrderPlansTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE order_plans (
+        plan_date TEXT PRIMARY KEY NOT NULL,
+        budget_cents INTEGER NOT NULL,
+        total_cents INTEGER NOT NULL,
+        items_text TEXT NOT NULL
+      )
+    ''');
+  }
+
+  // Save the plan and return false if the date is already taken.
+  Future<bool> addOrderPlan(
+      String date,
+      int budgetCents,
+      int totalCents,
+      String itemsText,
+      ) async {
+    final db = await openMenu();
+    final result = await db.insert(
+      'order_plans',
+      {
+        'plan_date': date,
+        'budget_cents': budgetCents,
+        'total_cents': totalCents,
+        'items_text': itemsText,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+
+    return result > 0;
+  }
+  // Replace the budget and items for an existing plan.
+  Future<bool> updateOrderPlan(
+      String date,
+      int budgetCents,
+      int totalCents,
+      String itemsText,
+      ) async {
+    final db = await openMenu();
+    final count = await db.update(
+      'order_plans',
+      {
+        'budget_cents': budgetCents,
+        'total_cents': totalCents,
+        'items_text': itemsText,
+      },
+      where: 'plan_date = ?',
+      whereArgs: [date],
+    );
+    return count > 0;
+  }
+
+  // Delete the saved plan for the selected date.
+  Future<bool> deleteOrderPlan(String date) async {
+    final db = await openMenu();
+    final count = await db.delete(
+      'order_plans',
+      where: 'plan_date = ?',
+      whereArgs: [date],
+    );
+    return count > 0;
   }
 }

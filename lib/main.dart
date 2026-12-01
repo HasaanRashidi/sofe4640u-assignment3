@@ -183,6 +183,136 @@ class _MyAppState extends State<MyApp> {
       );
     }
   }
+  // Save the foods currently checked for the selected date.
+  Future<void> savePlan(BuildContext screenContext) async {
+    final messenger = ScaffoldMessenger.of(screenContext);
+
+    if (selectedItems.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Select at least one food item.')),
+      );
+      return;
+    }
+
+    final date = planDate.toIso8601String().split('T').first;
+    final budget = budgetCents;
+    final total = totalCents;
+    final selection = Map<int, int>.of(selectedItems);
+
+    try {
+      final items = await menuItems;
+      final lines = <String>[];
+
+      for (final item in items) {
+        final priceCents = selection[item['id']];
+        if (priceCents != null) {
+          final price = (priceCents / 100).toStringAsFixed(2);
+          lines.add('${item['name']} - \$$price');
+        }
+      }
+
+      final saved = await database.addOrderPlan(
+        date,
+        budget,
+        total,
+        lines.join('\n'),
+      );
+
+      if (!screenContext.mounted) return;
+
+      if (saved) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Plan saved for $date.')),
+        );
+        return;
+      }
+
+      final replace = await showDialog<bool>(
+        context: screenContext,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Replace saved plan?'),
+          content: Text(
+            'A plan already exists for $date. Replace it with your current selection?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+
+      if (replace != true || !screenContext.mounted) return;
+
+      final updated = await database.updateOrderPlan(
+        date,
+        budget,
+        total,
+        lines.join('\n'),
+      );
+
+      if (!screenContext.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            updated ? 'Plan updated for $date.' : 'No saved plan for $date.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!screenContext.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not save the plan.')),
+      );
+    }
+  }
+  Future<void> deletePlan(BuildContext screenContext) async {
+    final date = planDate.toIso8601String().split('T').first;
+    final messenger = ScaffoldMessenger.of(screenContext);
+
+    final confirmed = await showDialog<bool>(
+      context: screenContext,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete saved plan?'),
+        content: Text('Delete the saved plan for $date?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !screenContext.mounted) return;
+
+    try {
+      final deleted = await database.deleteOrderPlan(date);
+      if (!screenContext.mounted) return;
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            deleted ? 'Plan deleted for $date.' : 'No saved plan for $date.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!screenContext.mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not delete the plan.')),
+      );
+    }
+  }
   // Set the restaurant theme once so future screens use the same colors.
   @override
   Widget build(BuildContext context) {
@@ -250,7 +380,7 @@ class _MyAppState extends State<MyApp> {
               child: TextField(
                 decoration: const InputDecoration(
                   labelText: 'Daily budget (\$)',
-                  hintText: '5.98',
+                  hintText: 'e.g. 10.00',
                 ),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
@@ -262,6 +392,18 @@ class _MyAppState extends State<MyApp> {
               padding: const EdgeInsets.all(8),
               child: Text(
                 'Selected total: \$${(totalCents / 100).toStringAsFixed(2)}',
+              ),
+            ),
+            Builder(
+              builder: (screenContext) => FilledButton(
+                onPressed: () => savePlan(screenContext),
+                child: const Text('Save plan'),
+              ),
+            ),
+            Builder(
+              builder: (screenContext) => TextButton(
+                onPressed: () => deletePlan(screenContext),
+                child: const Text('Delete plan'),
               ),
             ),
             Expanded(
