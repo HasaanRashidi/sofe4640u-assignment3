@@ -313,6 +313,70 @@ class _MyAppState extends State<MyApp> {
       );
     }
   }
+  // Display the result of a date lookup or show all saved plans.
+  Future<void> showPlanResults(
+      BuildContext screenContext, {
+        required String title,
+        required String emptyMessage,
+        required Future<List<Map<String, Object?>>> plans,
+      }) async {
+    await showDialog<void>(
+      context: screenContext,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 320,
+          child: FutureBuilder<List<Map<String, Object?>>>(
+            future: plans,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Text('Could not load saved plans.');
+              }
+
+              if (!snapshot.hasData) {
+                return const SizedBox(
+                  height: 48,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+
+              final rows = snapshot.data!;
+              if (rows.isEmpty) return Text(emptyMessage);
+
+              return ListView.separated(
+                shrinkWrap: true,
+                itemCount: rows.length,
+                separatorBuilder: (context, index) => const Divider(),
+                itemBuilder: (context, index) {
+                  final plan = rows[index];
+                  final budget = ((plan['budget_cents'] as int) / 100)
+                      .toStringAsFixed(2);
+                  final total = ((plan['total_cents'] as int) / 100)
+                      .toStringAsFixed(2);
+
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(plan['plan_date'] as String),
+                    subtitle: Text(
+                      '${plan['items_text']}\n\n'
+                          'Budget: \$$budget\n'
+                          'Total: \$$total',
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
   // Set the restaurant theme once so future screens use the same colors.
   @override
   Widget build(BuildContext context) {
@@ -337,6 +401,33 @@ class _MyAppState extends State<MyApp> {
                 tooltip: 'Add food item',
                 icon: const Icon(Icons.add),
                 onPressed: () => showFoodForm(screenContext),
+              ),
+            ),
+            Builder(
+              builder: (screenContext) => IconButton(
+                tooltip: 'Find plan for selected date',
+                icon: const Icon(Icons.search),
+                onPressed: () {
+                  final date = planDate.toIso8601String().split('T').first;
+                  showPlanResults(
+                    screenContext,
+                    title: 'Plan for $date',
+                    emptyMessage: 'No saved plan for $date.',
+                    plans: database.findOrderPlan(date),
+                  );
+                },
+              ),
+            ),
+            Builder(
+              builder: (screenContext) => IconButton(
+                tooltip: 'Saved plans',
+                icon: const Icon(Icons.history),
+                onPressed: () => showPlanResults(
+                  screenContext,
+                  title: 'Saved plans',
+                  emptyMessage: 'No saved plans yet.',
+                  plans: database.getSavedPlans(),
+                ),
               ),
             ),
           ],

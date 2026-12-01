@@ -151,4 +151,19 @@ class MenuDatabase {
     );
     return count > 0;
   }
+  // Look up the saved plan for one date.
+  Future<List<Map<String, Object?>>> findOrderPlan(String date) async {
+    final db = await openMenu();
+    return db.query(
+      'order_plans',
+      where: 'plan_date = ?',
+      whereArgs: [date],
+    );
+  }
+
+  // ISO dates sort in calendar order, so DESC puts the newest first.
+  Future<List<Map<String, Object?>>> getSavedPlans() async {
+    final db = await openMenu();
+    return db.query('order_plans', orderBy: 'plan_date DESC');
+  }
 }
